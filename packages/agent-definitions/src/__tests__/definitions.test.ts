@@ -37,8 +37,8 @@ function isCommandCapable(a: AgentDefinition): boolean {
 }
 
 describe('AGENT_DEFINITIONS', () => {
-  it('should contain exactly 44 definitions', () => {
-    expect(AGENT_DEFINITIONS).toHaveLength(44)
+  it('should contain exactly 46 definitions', () => {
+    expect(AGENT_DEFINITIONS).toHaveLength(46)
   })
 
   it('should have no duplicate IDs', () => {
@@ -66,10 +66,10 @@ describe('AGENT_DEFINITIONS', () => {
     }
   })
 
-  it('should have 40 agent-specific and 4 universal agents', () => {
+  it('should have 42 agent-specific and 4 universal agents', () => {
     const agentSpecific = AGENT_DEFINITIONS.filter((d) => d.category === 'agent-specific')
     const universal = AGENT_DEFINITIONS.filter((d) => d.category === 'universal')
-    expect(agentSpecific).toHaveLength(40)
+    expect(agentSpecific).toHaveLength(42)
     expect(universal).toHaveLength(4)
   })
 
@@ -216,8 +216,8 @@ describe('getMcpCapableAgents', () => {
 })
 
 describe('AGENT_MAP', () => {
-  it('should contain entries for all 44 agent IDs', () => {
-    expect(AGENT_MAP.size).toBe(44)
+  it('should contain entries for all 46 agent IDs', () => {
+    expect(AGENT_MAP.size).toBe(46)
     for (const id of AGENT_IDS) {
       expect(AGENT_MAP.has(id)).toBe(true)
     }
