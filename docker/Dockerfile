@@ -32,7 +32,9 @@ COPY packages/agent-definitions/package.json ./packages/agent-definitions/packag
 COPY packages/cli/package.json ./packages/cli/package.json
 COPY packages/database/package.json ./packages/database/package.json
 COPY packages/github-action/package.json ./packages/github-action/package.json
+COPY packages/installer/package.json ./packages/installer/package.json
 COPY packages/mcp-server/package.json ./packages/mcp-server/package.json
+COPY packages/storage/package.json ./packages/storage/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/typescript-config/package.json ./packages/typescript-config/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
