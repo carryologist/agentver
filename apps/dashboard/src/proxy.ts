@@ -9,6 +9,7 @@ const PUBLIC_ROUTE_PATTERNS = [
   /^\/forgot-password(.*)/,
   /^\/reset-password(.*)/,
   /^\/auth\/token$/,
+  /^\/auth\/cli\/device(.*)/,
   /^\/api\/v1\/(.*)/,
   /^\/api\/webhooks\/(.*)/,
   /^\/api\/auth\/(.*)/,
