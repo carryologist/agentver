@@ -13,4 +13,5 @@ echo "Running database migrations..."
 cd /app/packages/database && npx prisma migrate deploy
 
 echo "Starting Agentver..."
-exec node apps/dashboard/server.js
+# Return to the repo root — the server must run from /app, not the database package.
+cd /app && exec node apps/dashboard/server.js
