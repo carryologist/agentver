@@ -33,6 +33,12 @@ vi.mock('open', () => ({
   default: vi.fn().mockResolvedValue(undefined),
 }))
 
+// Controllable return value for the interactive token prompt in headless login.
+let mockPasteToken = 'pasted-headless-token'
+vi.mock('prompts', () => ({
+  default: vi.fn(async () => ({ token: mockPasteToken })),
+}))
+
 vi.mock('chalk', () => {
   const identity = (s: string) => s
   const fn = Object.assign(identity, {
@@ -355,5 +361,115 @@ describe('login command', () => {
     const parsed = JSON.parse(stdout.join('')) as Record<string, unknown>
     expect(parsed.success).toBe(false)
     expect((parsed.error as Record<string, unknown>).code).toBe('OFFLINE')
+  })
+
+  it('headless login starts a device code on the platform', async () => {
+    mockPasteToken = 'pasted-headless-token'
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.includes('/api/v1/auth/device/init')) {
+        return new Response(
+          JSON.stringify({
+            deviceCode: 'device-code-123',
+            verificationUri: 'https://platform.example/auth/cli/device?code=device-code-123',
+            expiresIn: 600,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (url.endsWith('/api/v1/me')) {
+        return new Response(JSON.stringify({ id: 'u1', email: 'me@example.com' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(null, { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const program = buildProgram()
+    await program.parseAsync([
+      'node',
+      'agentver',
+      'login',
+      '--headless',
+      'https://platform.example',
+    ])
+    const initCalls = fetchMock.mock.calls.filter(([input]) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      return url.includes('/api/v1/auth/device/init')
+    })
+    expect(initCalls.length).toBe(1)
+    expect(saveCredentials).toHaveBeenCalledWith({ token: 'pasted-headless-token' })
+  })
+
+  it('headless login validates the pasted token and saves credentials on success', async () => {
+    mockPasteToken = 'pasted-headless-token'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.includes('/api/v1/auth/device/init')) {
+          return new Response(
+            JSON.stringify({
+              deviceCode: 'device-code-123',
+              verificationUri: 'https://platform.example/auth/cli/device?code=device-code-123',
+              expiresIn: 600,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        if (url.endsWith('/api/v1/me')) {
+          return new Response(JSON.stringify({ id: 'u1' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(null, { status: 404 })
+      })
+    )
+    const program = buildProgram()
+    await program.parseAsync([
+      'node',
+      'agentver',
+      'login',
+      '--headless',
+      'https://platform.example',
+    ])
+    expect(saveCredentials).toHaveBeenCalledWith({ token: 'pasted-headless-token' })
+    expect(writeConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ platformUrl: 'https://platform.example' })
+    )
+  })
+
+  it('headless login does not save credentials when the pasted token is rejected', async () => {
+    mockPasteToken = 'bad-headless-token'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.includes('/api/v1/auth/device/init')) {
+          return new Response(
+            JSON.stringify({
+              deviceCode: 'device-code-123',
+              verificationUri: 'https://platform.example/auth/cli/device?code=device-code-123',
+              expiresIn: 600,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        if (url.endsWith('/api/v1/me')) {
+          return new Response(JSON.stringify({ error: 'Unauthorised' }), { status: 401 })
+        }
+        return new Response(null, { status: 404 })
+      })
+    )
+    const program = buildProgram()
+    await expect(
+      program.parseAsync(['node', 'agentver', 'login', '--headless', 'https://platform.example'])
+    ).rejects.toThrow('process.exit called')
+    expect(processExitSpy).toHaveBeenCalledWith(1)
+    expect(saveCredentials).not.toHaveBeenCalled()
   })
 })
