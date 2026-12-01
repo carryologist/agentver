@@ -134,6 +134,27 @@ describe('login command', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
     process.argv = ['node', 'agentver', 'login']
+
+    // Default platform fetch stub: API keys (X-API-Key) authenticate, Bearer
+    // session tokens do not. Individual flow tests override via vi.stubGlobal.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.endsWith('/api/v1/me')) {
+          const headers = (init?.headers ?? {}) as Record<string, string>
+          if (headers['X-API-Key']) {
+            return new Response(JSON.stringify({ id: 'u1' }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          }
+          return new Response(JSON.stringify({ error: 'Unauthorised' }), { status: 401 })
+        }
+        return new Response(null, { status: 404 })
+      })
+    )
   })
 
   afterEach(() => {
@@ -179,6 +200,56 @@ describe('login command', () => {
     await program.parseAsync(['node', 'agentver', 'login', '--token', 'sk-test-key'])
     expect(saveCredentials).toHaveBeenCalledTimes(1)
     expect(saveCredentials).toHaveBeenCalledWith({ apiKey: 'sk-test-key' })
+  })
+
+  it('saves API key when --token is recognised as an API key', async () => {
+    const program = buildProgram()
+    await program.parseAsync(['node', 'agentver', 'login', '--token', 'sk-test-key'])
+    expect(saveCredentials).toHaveBeenCalledWith({ apiKey: 'sk-test-key' })
+  })
+
+  it('saves a session token when --token is recognised as a Bearer CLI session token', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.endsWith('/api/v1/me')) {
+          const headers = (init?.headers ?? {}) as Record<string, string>
+          if (headers.Authorization?.startsWith('Bearer ')) {
+            return new Response(JSON.stringify({ id: 'u1' }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          }
+          return new Response(null, { status: 401 })
+        }
+        return new Response(null, { status: 404 })
+      })
+    )
+    const program = buildProgram()
+    await program.parseAsync(['node', 'agentver', 'login', '--token', 'session-token-abc'])
+    expect(saveCredentials).toHaveBeenCalledWith({ token: 'session-token-abc' })
+  })
+
+  it('exits with an error when --token is rejected as both a session token and an API key', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.endsWith('/api/v1/me')) {
+          return new Response(JSON.stringify({ error: 'Unauthorised' }), { status: 401 })
+        }
+        return new Response(null, { status: 404 })
+      })
+    )
+    const program = buildProgram()
+    await expect(
+      program.parseAsync(['node', 'agentver', 'login', '--token', 'bad-token'])
+    ).rejects.toThrow('process.exit called')
+    expect(saveCredentials).not.toHaveBeenCalled()
+    expect(processExitSpy).toHaveBeenCalledWith(1)
   })
 
   it('rejects empty token values', async () => {

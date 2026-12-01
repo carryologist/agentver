@@ -255,6 +255,37 @@ async function runHeadlessLogin(platformUrl: string): Promise<void> {
   console.log(chalk.dim(`Connected to ${platformUrl}`))
 }
 
+/**
+ * Store a pasted credential as either a CLI session token (Bearer) or an API
+ * key (X-API-Key), auto-detecting which one it is by validating against the
+ * platform. This lets `agentver login --token <value>` accept a token minted by
+ * the headless UI flow (session token) or a dashboard-created API key.
+ */
+async function saveTokenWithDetection(platformUrl: string, value: string): Promise<void> {
+  const meUrl = `${platformUrl}/api/v1/me`
+  const baseHeaders = { 'Content-Type': 'application/json' }
+
+  // Try as a CLI session token first (Bearer).
+  const bearerRes = await fetch(meUrl, {
+    headers: { ...baseHeaders, Authorization: `Bearer ${value}` },
+  })
+  if (bearerRes.ok) {
+    saveCredentials({ token: value })
+    return
+  }
+
+  // Otherwise try as an API key (X-API-Key).
+  const apiKeyRes = await fetch(meUrl, {
+    headers: { ...baseHeaders, 'X-API-Key': value },
+  })
+  if (apiKeyRes.ok) {
+    saveCredentials({ apiKey: value })
+    return
+  }
+
+  throw new Error('The token was rejected by the platform (invalid or expired).')
+}
+
 export function registerLoginCommand(program: Command): void {
   program
     .command('login')
@@ -286,7 +317,17 @@ export function registerLoginCommand(program: Command): void {
           process.exit(1)
         }
 
-        saveCredentials({ apiKey: token })
+        try {
+          await saveTokenWithDetection(effectiveUrl, token)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (isJSONMode()) {
+            outputError('UNAUTHORISED', message)
+          } else {
+            process.stderr.write(chalk.red(`${message}\n`))
+          }
+          process.exit(1)
+        }
         const target = url ?? getPlatformUrl()
 
         if (isJSONMode()) {
@@ -296,7 +337,7 @@ export function registerLoginCommand(program: Command): void {
           return
         }
 
-        console.log(chalk.green('Saved API key. You are now authenticated.'))
+        console.log(chalk.green('Authenticated successfully.'))
         if (target) {
           console.log(chalk.dim(`Connected to ${target}`))
         }
