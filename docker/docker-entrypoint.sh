@@ -7,7 +7,10 @@
 set -e
 
 echo "Running database migrations..."
-cd /app && npx prisma migrate deploy --schema packages/database/prisma/schema.prisma
+# Prisma 7 resolves the datasource url from packages/database/prisma.config.ts,
+# so migrations must be run from that directory (the config is not auto-discovered
+# from the repo root).
+cd /app/packages/database && npx prisma migrate deploy
 
 echo "Starting Agentver..."
 exec node apps/dashboard/server.js
