@@ -5,6 +5,7 @@ import type { LoginResult } from '@agentver/shared'
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import open from 'open'
+import prompts from 'prompts'
 import { createSpinner, isJSONMode, outputError, outputSuccess } from '../output.js'
 import { saveCredentials } from '../registry/auth.js'
 import { getRegistryUrl } from '../registry/client.js'
@@ -171,18 +172,107 @@ function resolveApiUrl(urlArg: string | undefined): string {
   return getRegistryUrl()
 }
 
+type DeviceInitResponse = {
+  deviceCode: string
+  verificationUri: string
+  expiresIn: number
+}
+
+/**
+ * Headless (device) login — mirrors Coder's session-token flow. The CLI prints a
+ * verification URL and device code; the user opens it in any browser (on any
+ * machine), authenticates (or bootstraps the first user on a fresh instance),
+ * and the page displays a CLI token. The user pastes that token back here.
+ *
+ * No localhost callback server is required, so it works when the CLI and the
+ * browser are on different machines (e.g. SSH into a headless box).
+ */
+async function runHeadlessLogin(platformUrl: string): Promise<void> {
+  const spinner = createSpinner('Starting headless authentication...').start()
+
+  let init: DeviceInitResponse
+  try {
+    const response = await fetch(`${platformUrl}/api/v1/auth/device/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    })
+    if (!response.ok) {
+      throw new Error(`Init failed (${response.status}): ${await response.text()}`)
+    }
+    init = (await response.json()) as DeviceInitResponse
+  } catch (error) {
+    spinner.fail(`Could not reach the platform: ${String(error)}`)
+    process.exit(1)
+    return
+  }
+
+  spinner.stop()
+
+  console.log('\n  Headless login')
+  console.log(chalk.dim(`  Open this URL in any browser (any machine) to authorise:`))
+  console.log(chalk.cyan(`  ${init.verificationUri}`))
+  console.log(
+    chalk.dim(`  Device code: ${init.deviceCode} (expires in ${init.expiresIn / 60} minutes)\n`)
+  )
+  console.log(chalk.dim('  After authorising the browser will show a CLI token. Paste it below:'))
+
+  const { token } = await prompts({
+    type: 'text',
+    name: 'token',
+    message: 'CLI token',
+    validate: (value: string) => (value.trim() ? true : 'A token is required.'),
+  })
+
+  const pasted = (token ?? '').trim()
+  if (!pasted) {
+    outputError(
+      'INTERACTIVE_REQUIRED',
+      'No token entered. Run `agentver login --headless` to retry.'
+    )
+    process.exit(1)
+  }
+
+  const validating = createSpinner('Validating token...').start()
+  try {
+    const meResponse = await fetch(`${platformUrl}/api/v1/me`, {
+      headers: { Authorization: `Bearer ${pasted}` },
+    })
+    if (!meResponse.ok) {
+      validating.fail(`Token rejected (${meResponse.status}). Try again.`)
+      process.exit(1)
+    }
+    validating.succeed('Token validated.')
+  } catch (error) {
+    validating.fail(`Could not validate token: ${String(error)}`)
+    process.exit(1)
+  }
+
+  saveCredentials({ token: pasted })
+  writeConfig({ ...readConfig(), platformUrl })
+
+  outputSuccess<LoginResult>({ user: { id: '', email: '', name: '' } })
+  console.log(chalk.green('Authenticated successfully.'))
+  console.log(chalk.dim(`Connected to ${platformUrl}`))
+}
+
 export function registerLoginCommand(program: Command): void {
   program
     .command('login')
     .description('Authenticate with the Agentver registry')
     .argument('[url]', 'Platform URL')
     .option('--token <key>', 'API key for CI/CD authentication')
-    .action(async (url: string | undefined, options: { token?: string }) => {
+    .option('--headless', 'Headless device login (open the verification URL, paste the token back)')
+    .action(async (url: string | undefined, options: { token?: string; headless?: boolean }) => {
       const token = options.token?.trim()
 
       const effectiveUrl = url ?? getPlatformUrl() ?? DEFAULT_PLATFORM_URL
       if (!getPlatformUrl() || url) {
         writeConfig({ ...readConfig(), platformUrl: effectiveUrl })
+      }
+
+      if (options.headless) {
+        await runHeadlessLogin(effectiveUrl)
+        return
       }
 
       if (options.token !== undefined) {

@@ -32,6 +32,7 @@ model User {
   apiKeys             ApiKey[]
   cliAuthCodes        CliAuthCode[]
   cliSessions         CliSession[]
+  deviceCodes         DeviceCode[]
   connectedAccounts   ConnectedAccount[]
   auditLogs           AuditLog[]
   collections         Collection[]
@@ -429,6 +430,25 @@ model CliSession {
 
   @@index([userId])
   @@map("cli_sessions")
+}
+
+// ---------------------------------------------------------------------------
+// Headless / device CLI authorisation (Coder-style session-token login)
+// ---------------------------------------------------------------------------
+
+model DeviceCode {
+  id        String    @id @default(uuid(7))
+  code      String    @unique
+  userId    String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([code])
+  @@index([expiresAt])
+  @@map("device_codes")
 }
 
 // ---------------------------------------------------------------------------
